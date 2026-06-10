@@ -24,7 +24,8 @@ Gerado via XcodeGen (`xcodegen generate` a partir de `project.yml`).
 - [x] Build macOS passa (`xcodebuild`) — **BUILD SUCCEEDED**
 - [x] App macOS lançado e verificado visualmente (screenshot ok)
 - [x] README
-- [ ] Build iOS passa (aguardando download da plataforma iOS do Xcode 26.5 — em andamento)
+- [x] Build iOS passa — **BUILD SUCCEEDED** (simulador iPhone 17)
+- [x] App iOS instalado, lançado e verificado visualmente no simulador (screenshot ok)
 - [x] Commit checkpoint 1
 
 ## Decisões
@@ -35,8 +36,13 @@ Gerado via XcodeGen (`xcodegen generate` a partir de `project.yml`).
 - AIService com provedores OpenAI (padrão), Groq e Google Gemini; chaves no Keychain.
 - Prioridade macOS (palavra final do usuário: "sera um app para macos"); iOS validado em seguida.
 
-## Pendência ativa
+## Execução concluída ✅
 
-- `xcodebuild -downloadPlatform iOS` rodando em background; ao concluir,
-  compilar com `-destination 'platform=iOS Simulator,name=iPhone 17'` e corrigir
-  eventuais erros de plataforma (#if os(iOS)).
+Plano executado de ponta a ponta em 2026-06-10. Builds macOS e iOS verdes,
+ambos os apps lançados e verificados visualmente.
+
+### Próximos passos sugeridos (fora do escopo desta execução)
+- Captura por áudio (SFSpeechRecognizer ou Whisper via Groq) — o modelo
+  `Capture` já tem `type: "audio"` previsto.
+- Atalho global de captura no macOS (hotkey).
+- Integrações externas (calendário, Slack etc.), mencionadas como "mais pra frente".
