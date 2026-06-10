@@ -1,0 +1,186 @@
+import Foundation
+
+enum AIProvider: String, CaseIterable, Identifiable {
+    case openAI = "openai"
+    case groq = "groq"
+    case google = "google"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .openAI: return "OpenAI"
+        case .groq: return "Groq"
+        case .google: return "Google Gemini"
+        }
+    }
+
+    var keychainAccount: String {
+        switch self {
+        case .openAI: return "OPENAI_API_KEY"
+        case .groq: return "GROQ_API_KEY"
+        case .google: return "GOOGLE_API_KEY"
+        }
+    }
+
+    var defaultModel: String {
+        switch self {
+        case .openAI: return "gpt-4o-mini"
+        case .groq: return "llama-3.1-8b-instant"
+        case .google: return "gemini-1.5-flash"
+        }
+    }
+}
+
+enum AIError: LocalizedError {
+    case missingKey(AIProvider)
+    case badResponse(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .missingKey(let provider):
+            return "Configure a chave da \(provider.displayName) em Ajustes antes de usar a IA."
+        case .badResponse(let detail):
+            return "A IA retornou uma resposta inválida: \(detail)"
+        }
+    }
+}
+
+struct DailyReviewResult: Codable {
+    var summary: String
+    var completedTasks: [String]
+    var pendingTasks: [String]
+    var capturedItems: [String]
+    var tomorrowSuggestions: [String]
+}
+
+// Cliente direto via URLSession — sem SDK. Groq e Gemini expõem endpoints
+// compatíveis com o formato chat/completions da OpenAI.
+struct AIService {
+    static var activeProvider: AIProvider {
+        get {
+            let raw = UserDefaults.standard.string(forKey: "aiProvider") ?? AIProvider.openAI.rawValue
+            return AIProvider(rawValue: raw) ?? .openAI
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "aiProvider") }
+    }
+
+    static func endpoint(for provider: AIProvider) -> URL {
+        switch provider {
+        case .openAI: return URL(string: "https://api.openai.com/v1/chat/completions")!
+        case .groq: return URL(string: "https://api.groq.com/openai/v1/chat/completions")!
+        case .google: return URL(string: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")!
+        }
+    }
+
+    // Extrai itens estruturados (tarefas, notas, ideias, lembretes) de uma captura.
+    static func processCapture(rawText: String) async throws -> [ExtractedItem] {
+        let system = """
+        Você é um assistente de organização pessoal. Receberá um texto capturado rapidamente \
+        (pode ser transcrição de áudio, nota solta, desabafo). Extraia itens acionáveis e retorne \
+        APENAS um JSON com a chave "items": uma lista de objetos com os campos:
+        - "type": "task" | "note" | "idea" | "reminder"
+        - "title": título curto e claro em português
+        - "description": detalhe opcional (ou null)
+        - "area": "work" se for de trabalho, "personal" se for pessoal
+        - "dueDateHint": dica de prazo mencionada (ex: "amanhã", "sexta") ou null
+        - "priorityHint": "low" | "medium" | "high" ou null
+        - "confidence": número de 0 a 1
+        Se o texto não tiver nada acionável, retorne {"items": []}.
+        """
+        let content = try await chat(system: system, user: rawText)
+        struct Wrapper: Codable { var items: [ExtractedItem] }
+        guard let data = content.data(using: .utf8) else {
+            throw AIError.badResponse("conteúdo vazio")
+        }
+        do {
+            return try JSONDecoder().decode(Wrapper.self, from: data).items
+        } catch {
+            // Alguns modelos retornam a lista direto, sem o wrapper.
+            if let items = try? JSONDecoder().decode([ExtractedItem].self, from: data) {
+                return items
+            }
+            throw AIError.badResponse(error.localizedDescription)
+        }
+    }
+
+    // Gera a revisão do dia em tom encorajador.
+    static func generateDailyReview(completedTasks: [String], pendingTasks: [String],
+                                    capturedTexts: [String]) async throws -> DailyReviewResult {
+        let system = """
+        Você é um assistente de produtividade pessoal, em português brasileiro, com tom \
+        encorajador e direto. Receberá os dados do dia do usuário e deve retornar APENAS um JSON com:
+        - "summary": parágrafo de 2-3 frases resumindo o dia em tom positivo e encorajador
+        - "completedTasks": lista das tarefas concluídas (reescritas de forma limpa)
+        - "pendingTasks": as 5 pendências mais importantes
+        - "capturedItems": capturas relevantes do dia (resumidas)
+        - "tomorrowSuggestions": 2-3 sugestões práticas para amanhã
+        """
+        let user = """
+        Tarefas concluídas hoje:
+        \(completedTasks.isEmpty ? "(nenhuma)" : completedTasks.map { "- \($0)" }.joined(separator: "\n"))
+
+        Tarefas pendentes:
+        \(pendingTasks.isEmpty ? "(nenhuma)" : pendingTasks.map { "- \($0)" }.joined(separator: "\n"))
+
+        Capturas do dia:
+        \(capturedTexts.isEmpty ? "(nenhuma)" : capturedTexts.map { "- \($0)" }.joined(separator: "\n"))
+        """
+        let content = try await chat(system: system, user: user)
+        guard let data = content.data(using: .utf8) else {
+            throw AIError.badResponse("conteúdo vazio")
+        }
+        do {
+            return try JSONDecoder().decode(DailyReviewResult.self, from: data)
+        } catch {
+            throw AIError.badResponse(error.localizedDescription)
+        }
+    }
+
+    // Chamada chat/completions com response_format json_object.
+    private static func chat(system: String, user: String) async throws -> String {
+        let provider = activeProvider
+        guard let key = KeychainHelper.read(account: provider.keychainAccount), !key.isEmpty else {
+            throw AIError.missingKey(provider)
+        }
+
+        var request = URLRequest(url: endpoint(for: provider))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+
+        let body: [String: Any] = [
+            "model": provider.defaultModel,
+            "response_format": ["type": "json_object"],
+            "temperature": 0.4,
+            "messages": [
+                ["role": "system", "content": system],
+                ["role": "user", "content": user],
+            ],
+        ]
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            let detail = String(data: data, encoding: .utf8) ?? "sem corpo"
+            throw AIError.badResponse("HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0): \(detail.prefix(300))")
+        }
+
+        struct ChatResponse: Codable {
+            struct Choice: Codable {
+                struct Message: Codable { var content: String }
+                var message: Message
+            }
+            var choices: [Choice]
+        }
+        let decoded = try JSONDecoder().decode(ChatResponse.self, from: data)
+        guard let content = decoded.choices.first?.message.content else {
+            throw AIError.badResponse("sem choices")
+        }
+        // Remove cercas de markdown caso o modelo ignore o response_format.
+        return content
+            .replacingOccurrences(of: "```json", with: "")
+            .replacingOccurrences(of: "```", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
