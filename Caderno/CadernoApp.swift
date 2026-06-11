@@ -12,11 +12,16 @@ struct CadernoApp: App {
     init() {
         do {
             container = try ModelContainer(
-                for: Capture.self, TaskItem.self, Note.self, DailyReview.self, ScheduleBlock.self
+                for: Capture.self, TaskItem.self, Note.self, DailyReview.self,
+                ScheduleBlock.self, Project.self
             )
         } catch {
             fatalError("Não foi possível criar o ModelContainer: \(error)")
         }
+        #if os(macOS)
+        VoiceCaptureController.shared.container = container
+        VoiceCaptureController.shared.installHotkey()
+        #endif
     }
 
     var body: some Scene {

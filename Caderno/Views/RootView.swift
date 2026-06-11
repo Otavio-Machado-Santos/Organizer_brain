@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case today, inbox, tasks, notes, schedule, deliveries, reports, review, history
+    case today, inbox, tasks, projects, notes, schedule, deliveries, reports, review, history
 
     var id: String { rawValue }
 
@@ -11,6 +11,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .today: return "Hoje"
         case .inbox: return "Inbox"
         case .tasks: return "Tarefas"
+        case .projects: return "Projetos"
         case .notes: return "Notas"
         case .schedule: return "Rotina"
         case .deliveries: return "Entregas"
@@ -25,6 +26,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .today: return "sun.max"
         case .inbox: return "tray"
         case .tasks: return "checklist"
+        case .projects: return "folder"
         case .notes: return "note.text"
         case .schedule: return "calendar"
         case .deliveries: return "shippingbox"
@@ -53,6 +55,7 @@ struct RootView: View {
         case .today: TodayView()
         case .inbox: InboxView()
         case .tasks: TasksView()
+        case .projects: ProjectsView()
         case .notes: NotesView()
         case .schedule: ScheduleView()
         case .deliveries: DeliveriesView()
@@ -174,7 +177,7 @@ struct MoreListView: View {
 
     var body: some View {
         List {
-            ForEach([AppSection.notes, .deliveries, .reports, .review, .history]) { section in
+            ForEach([AppSection.projects, .notes, .deliveries, .reports, .review, .history]) { section in
                 NavigationLink {
                     sectionView(section)
                         .background(Paper.background)
@@ -194,6 +197,7 @@ struct MoreListView: View {
     @ViewBuilder
     private func sectionView(_ section: AppSection) -> some View {
         switch section {
+        case .projects: ProjectsView()
         case .notes: NotesView()
         case .deliveries: DeliveriesView()
         case .reports: ReportsView()

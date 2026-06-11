@@ -1,8 +1,10 @@
 import SwiftUI
+import SwiftData
 
 // Painel de entregas extraído do GitHub: commits por dia,
 // PRs abertos e merged — para ver o que está sendo entregue.
 struct DeliveriesView: View {
+    @Query private var tasks: [TaskItem]
     @State private var activity: GitHubActivity?
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -154,11 +156,16 @@ struct DeliveriesView: View {
         isGeneratingReport = true
         reportError = nil
         reportCopied = false
+        let cutoff = Date().addingTimeInterval(-30 * 86400)
+        let completed = tasks
+            .filter { $0.isDone && $0.updatedAt >= cutoff }
+            .map { task in task.project.map { "\(task.title) [\($0)]" } ?? task.title }
         do {
             report = try await AIService.generateDeliveryReport(
                 mergedPRs: activity.mergedPRs.map { "\($0.title) (\($0.repoName))" },
                 openPRs: activity.openPRs.map { "\($0.title) (\($0.repoName))" },
-                pushCount: activity.totalCommits
+                pushCount: activity.totalCommits,
+                completedTasks: completed
             )
         } catch {
             reportError = error.localizedDescription

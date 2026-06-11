@@ -85,6 +85,47 @@ struct GitHubService {
         )
     }
 
+    // MARK: - Atividade por repositório (aba Projetos)
+
+    struct RepoCommit: Identifiable, Decodable {
+        var sha: String
+        var commit: CommitDetail
+
+        var id: String { sha }
+
+        struct CommitDetail: Decodable {
+            var message: String
+            var author: CommitAuthor
+        }
+        struct CommitAuthor: Decodable {
+            var date: Date
+        }
+    }
+
+    struct RepoActivity {
+        var commits: [RepoCommit]   // últimos 30 dias, do usuário
+        var openPRs: [GitHubPR]
+        var mergedPRs: [GitHubPR]
+    }
+
+    // Commits e PRs do usuário em um repo específico ("owner/repo"), 30 dias.
+    static func fetchRepoActivity(repo: String) async throws -> RepoActivity {
+        let user = username.trimmingCharacters(in: .whitespaces)
+        guard !user.isEmpty else { throw GitHubError.missingUser }
+        let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-30 * 86400))
+
+        async let commitsData = get(URL(string:
+            "https://api.github.com/repos/\(repo)/commits?author=\(user)&since=\(since)&per_page=50")!)
+        async let prs = fetchPRs(user: user, repo: repo)
+
+        let commits = try decoder.decode([RepoCommit].self, from: try await commitsData)
+        return RepoActivity(
+            commits: commits,
+            openPRs: try await prs.filter { $0.mergedAt == nil },
+            mergedPRs: try await prs.filter { $0.mergedAt != nil }
+        )
+    }
+
     // MARK: - Eventos (commits)
 
     private struct Event: Decodable {
@@ -132,11 +173,13 @@ struct GitHubService {
 
     // MARK: - Pull requests
 
-    private static func fetchPRs(user: String) async throws -> [GitHubPR] {
+    private static func fetchPRs(user: String, repo: String? = nil) async throws -> [GitHubPR] {
         let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-30 * 86400)).prefix(10)
+        var query = "author:\(user) type:pr created:>=\(since)"
+        if let repo { query += " repo:\(repo)" }
         var components = URLComponents(string: "https://api.github.com/search/issues")!
         components.queryItems = [
-            URLQueryItem(name: "q", value: "author:\(user) type:pr created:>=\(since)"),
+            URLQueryItem(name: "q", value: query),
             URLQueryItem(name: "sort", value: "created"),
             URLQueryItem(name: "order", value: "desc"),
             URLQueryItem(name: "per_page", value: "50"),
