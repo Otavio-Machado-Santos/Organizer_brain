@@ -1,11 +1,12 @@
 #if os(macOS)
 import AppKit
 import AVFoundation
+import Carbon.HIToolbox
 import Speech
 import SwiftData
 import SwiftUI
 
-// Captura por voz global: fn+M abre um painel flutuante, transcreve a fala
+// Captura por voz global: ⌃⌥M abre um painel flutuante, transcreve a fala
 // em pt-BR (Speech framework, no dispositivo quando possível) e, após ~2s de
 // silêncio, cria a tarefa classificada pela IA (projeto, área, prioridade).
 @MainActor
@@ -29,31 +30,33 @@ final class VoiceCaptureController: NSObject, ObservableObject {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var silenceTimer: Timer?
-    private var globalMonitor: Any?
-    private var localMonitor: Any?
+    private var hotKeyRef: EventHotKeyRef?
 
-    // MARK: - Hotkey global (fn+M)
+    // MARK: - Hotkey global (⌃⌥M)
 
+    // RegisterEventHotKey funciona globalmente sem permissão de Acessibilidade
+    // (NSEvent monitors exigiam, e a assinatura adhoc muda a cada build,
+    // invalidando a permissão). A tecla fn é interceptada pelo sistema
+    // (ditado, troca de idioma), então o atalho é ⌃⌥M.
     func installHotkey() {
-        // Monitor global exige permissão de Acessibilidade; o macOS mostra o
-        // prompt na primeira vez.
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-        AXIsProcessTrustedWithOptions(options as CFDictionary)
+        var eventType = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            Task { @MainActor in VoiceCaptureController.shared.toggle() }
+            return noErr
+        }, 1, &eventType, nil, nil)
 
-        let handler: (NSEvent) -> Void = { [weak self] event in
-            guard event.modifierFlags.contains(.function),
-                  event.charactersIgnoringModifiers?.lowercased() == "m" else { return }
-            Task { @MainActor in self?.toggle() }
-        }
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: handler)
-        localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.modifierFlags.contains(.function),
-               event.charactersIgnoringModifiers?.lowercased() == "m" {
-                Task { @MainActor in VoiceCaptureController.shared.toggle() }
-                return nil
-            }
-            return event
-        }
+        let hotKeyID = EventHotKeyID(signature: OSType(0x43_44_4E_4F), id: 1) // "CDNO"
+        RegisterEventHotKey(
+            UInt32(kVK_ANSI_M),
+            UInt32(controlKey | optionKey),
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &hotKeyRef
+        )
     }
 
     func toggle() {
@@ -128,7 +131,7 @@ final class VoiceCaptureController: NSObject, ObservableObject {
                     self.restartSilenceTimer()
                 }
                 if error != nil, self.transcript.isEmpty {
-                    self.fail("Não entendi nada — tente de novo com fn+M.")
+                    self.fail("Não entendi nada — tente de novo com ⌃⌥M.")
                 }
             }
         }
@@ -159,7 +162,7 @@ final class VoiceCaptureController: NSObject, ObservableObject {
         stopAudio()
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else {
-            fail("Não captei sua fala — tente de novo com fn+M.")
+            fail("Não captei sua fala — tente de novo com ⌃⌥M.")
             return
         }
         phase = .classifying
@@ -174,7 +177,7 @@ final class VoiceCaptureController: NSObject, ObservableObject {
             return
         }
         let context = ModelContext(container)
-        let capture = Capture(rawText: text, type: "audio", source: "voz (fn+M)")
+        let capture = Capture(rawText: text, type: "audio", source: "voz (⌃⌥M)")
         context.insert(capture)
 
         var classified: ClassifiedTask?
