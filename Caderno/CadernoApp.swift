@@ -5,6 +5,10 @@ import SwiftData
 struct CadernoApp: App {
     let container: ModelContainer
 
+    @AppStorage("themeMode") private var themeModeRaw = ThemeMode.system.rawValue
+
+    private var themeMode: ThemeMode { ThemeMode(rawValue: themeModeRaw) ?? .system }
+
     init() {
         do {
             container = try ModelContainer(
@@ -20,6 +24,7 @@ struct CadernoApp: App {
             RootView()
                 .modelContainer(container)
                 .tint(Paper.accent)
+                .preferredColorScheme(themeMode.colorScheme)
                 #if os(macOS)
                 .frame(minWidth: 900, minHeight: 600)
                 #endif
@@ -31,6 +36,7 @@ struct CadernoApp: App {
         MenuBarExtra {
             MenuBarView()
                 .modelContainer(container)
+                .preferredColorScheme(themeMode.colorScheme)
         } label: {
             Label("Caderno", systemImage: "book.closed.fill")
         }

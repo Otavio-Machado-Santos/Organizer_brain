@@ -2,7 +2,7 @@ import SwiftUI
 import SwiftData
 
 enum AppSection: String, CaseIterable, Identifiable {
-    case today, inbox, tasks, notes, schedule, reports, review, history
+    case today, inbox, tasks, notes, schedule, deliveries, reports, review, history
 
     var id: String { rawValue }
 
@@ -13,6 +13,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .tasks: return "Tarefas"
         case .notes: return "Notas"
         case .schedule: return "Rotina"
+        case .deliveries: return "Entregas"
         case .reports: return "Relatórios"
         case .review: return "Revisão Diária"
         case .history: return "Histórico"
@@ -26,6 +27,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .tasks: return "checklist"
         case .notes: return "note.text"
         case .schedule: return "calendar"
+        case .deliveries: return "shippingbox"
         case .reports: return "chart.bar"
         case .review: return "moon.stars"
         case .history: return "clock.arrow.circlepath"
@@ -53,6 +55,7 @@ struct RootView: View {
         case .tasks: TasksView()
         case .notes: NotesView()
         case .schedule: ScheduleView()
+        case .deliveries: DeliveriesView()
         case .reports: ReportsView()
         case .review: ReviewView()
         case .history: HistoryView()
@@ -171,7 +174,7 @@ struct MoreListView: View {
 
     var body: some View {
         List {
-            ForEach([AppSection.notes, .reports, .review, .history]) { section in
+            ForEach([AppSection.notes, .deliveries, .reports, .review, .history]) { section in
                 NavigationLink {
                     sectionView(section)
                         .background(Paper.background)
@@ -192,6 +195,7 @@ struct MoreListView: View {
     private func sectionView(_ section: AppSection) -> some View {
         switch section {
         case .notes: NotesView()
+        case .deliveries: DeliveriesView()
         case .reports: ReportsView()
         case .review: ReviewView()
         case .history: HistoryView()
