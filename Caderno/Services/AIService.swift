@@ -25,9 +25,9 @@ enum AIProvider: String, CaseIterable, Identifiable {
 
     var defaultModel: String {
         switch self {
-        case .openAI: return "gpt-4o-mini"
-        case .groq: return "llama-3.1-8b-instant"
-        case .google: return "gemini-1.5-flash"
+        case .openAI: return "gpt-5.4-mini"
+        case .groq: return "openai/gpt-oss-120b"
+        case .google: return "gemini-3.5-flash"
         }
     }
 }
@@ -189,15 +189,18 @@ struct AIService {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
 
-        let body: [String: Any] = [
+        var body: [String: Any] = [
             "model": provider.defaultModel,
             "response_format": ["type": "json_object"],
-            "temperature": 0.4,
             "messages": [
                 ["role": "system", "content": system],
                 ["role": "user", "content": user],
             ],
         ]
+        // Modelos gpt-5.x só aceitam a temperature padrão.
+        if provider != .openAI {
+            body["temperature"] = 0.4
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (data, response) = try await URLSession.shared.data(for: request)
