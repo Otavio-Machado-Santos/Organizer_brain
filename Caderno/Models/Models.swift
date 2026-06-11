@@ -52,6 +52,30 @@ final class Capture {
     }
 }
 
+// Projeto: agrupa tarefas (pelo nome) e opcionalmente um repo do GitHub
+// ("owner/repo") para análise de commits/PRs por projeto.
+@Model
+final class Project {
+    @Attribute(.unique) var id: UUID
+    var name: String
+    var area: String            // "work" | "personal"
+    var color: String           // hex
+    var githubRepo: String?     // "owner/repo"
+    var detail: String?
+    var createdAt: Date
+
+    init(name: String, area: String = "work", color: String = "#C9A87C",
+         githubRepo: String? = nil, detail: String? = nil) {
+        self.id = UUID()
+        self.name = name
+        self.area = area
+        self.color = color
+        self.githubRepo = githubRepo
+        self.detail = detail
+        self.createdAt = Date()
+    }
+}
+
 // "Task" colide com _Concurrency.Task, então o modelo se chama TaskItem.
 @Model
 final class TaskItem {

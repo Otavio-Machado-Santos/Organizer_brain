@@ -60,6 +60,15 @@ struct DeliveryReportResult: Codable {
     var highlights: [String]
 }
 
+// Tarefa classificada a partir de uma fala/captura.
+struct ClassifiedTask: Codable {
+    var title: String
+    var detail: String?
+    var area: String            // "work" | "personal"
+    var project: String?        // nome de projeto existente, ou null
+    var priority: String?       // "low" | "medium" | "high"
+}
+
 // Cliente direto via URLSession — sem SDK. Groq e Gemini expõem endpoints
 // compatíveis com o formato chat/completions da OpenAI.
 struct AIService {
@@ -143,14 +152,45 @@ struct AIService {
         }
     }
 
+    // Classifica uma fala/captura em UMA tarefa, encaixando em projeto existente.
+    static func classifyTask(rawText: String, projects: [Project]) async throws -> ClassifiedTask {
+        let projectList = projects.map { p in
+            "- \"\(p.name)\" (área: \(p.area)\(p.detail.map { ", sobre: \($0)" } ?? ""))"
+        }.joined(separator: "\n")
+        let system = """
+        Você é um assistente de organização pessoal em português brasileiro. Receberá um texto \
+        falado (transcrição de voz, pode ter erros) e deve transformá-lo em UMA tarefa. \
+        Retorne APENAS um JSON com:
+        - "title": título curto, claro, verbo no infinitivo
+        - "detail": detalhe adicional relevante, ou null
+        - "area": "work" se for de trabalho, "personal" se for pessoal
+        - "project": o NOME EXATO de um dos projetos existentes abaixo se a tarefa pertencer a ele, senão null
+        - "priority": "low" | "medium" | "high" ou null (use pistas como "urgente", "quando der")
+
+        Projetos existentes do usuário:
+        \(projectList.isEmpty ? "(nenhum)" : projectList)
+        """
+        let content = try await chat(system: system, user: rawText)
+        guard let data = content.data(using: .utf8) else {
+            throw AIError.badResponse("conteúdo vazio")
+        }
+        do {
+            return try JSONDecoder().decode(ClassifiedTask.self, from: data)
+        } catch {
+            throw AIError.badResponse(error.localizedDescription)
+        }
+    }
+
     // Transforma PRs e commits em narrativa de impacto para gestores
     // (estilo ghub.dev: "Turn Your GitHub PRs Into Promotions").
     static func generateDeliveryReport(mergedPRs: [String], openPRs: [String],
-                                       pushCount: Int) async throws -> DeliveryReportResult {
+                                       pushCount: Int,
+                                       completedTasks: [String] = []) async throws -> DeliveryReportResult {
         let system = """
         Você é um assistente de carreira para desenvolvedores, em português brasileiro. \
-        Receberá os pull requests e a atividade recente do usuário no GitHub e deve transformar \
-        isso em uma narrativa de impacto voltada para gestores — clara, sem jargão técnico \
+        Receberá os pull requests e a atividade recente do usuário no GitHub, além das tarefas \
+        concluídas no app de organização pessoal dele, e deve transformar tudo em uma narrativa \
+        de impacto voltada para gestores — clara, sem jargão técnico \
         desnecessário, destacando valor entregue (não tarefas). Retorne APENAS um JSON com:
         - "headline": uma frase forte resumindo o período (ex: "Entregou X melhorias de confiabilidade...")
         - "narrative": 1-2 parágrafos em tom profissional descrevendo o que foi entregue e o impacto
@@ -165,6 +205,9 @@ struct AIService {
         \(openPRs.isEmpty ? "(nenhum)" : openPRs.map { "- \($0)" }.joined(separator: "\n"))
 
         Pushes nos últimos 14 dias: \(pushCount)
+
+        Tarefas concluídas no app (últimos 30 dias):
+        \(completedTasks.isEmpty ? "(nenhuma)" : completedTasks.map { "- \($0)" }.joined(separator: "\n"))
         """
         let content = try await chat(system: system, user: user)
         guard let data = content.data(using: .utf8) else {
