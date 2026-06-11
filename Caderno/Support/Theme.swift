@@ -1,21 +1,50 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
-// Paleta "papel quente" do Caderno.
+// Modo de tema escolhido pelo usuário (Sistema segue o macOS/iOS).
+enum ThemeMode: String, CaseIterable, Identifiable {
+    case system, light, dark
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .system: return "Sistema"
+        case .light: return "Claro"
+        case .dark: return "Escuro"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+// Paleta "papel quente" do Caderno — cada cor resolve dinamicamente
+// para a variante clara ou escura conforme a aparência ativa.
 enum Paper {
-    static let background = Color(hex: "#F5F0E8")
-    static let card = Color(hex: "#FDFBF7")
-    static let accent = Color(hex: "#C9A87C")
-    static let accentDark = Color(hex: "#A8865C")
-    static let ink = Color(hex: "#3D362C")
-    static let inkSecondary = Color(hex: "#7A7164")
-    static let line = Color(hex: "#E5DDCF")
+    static let background = Color(light: "#F5F0E8", dark: "#211D17")
+    static let card = Color(light: "#FDFBF7", dark: "#2C2720")
+    static let accent = Color(light: "#C9A87C", dark: "#C9A87C")
+    static let accentDark = Color(light: "#A8865C", dark: "#DABE94")
+    static let ink = Color(light: "#3D362C", dark: "#EAE3D6")
+    static let inkSecondary = Color(light: "#7A7164", dark: "#A39A8A")
+    static let line = Color(light: "#E5DDCF", dark: "#3B352B")
 
-    static let work = Color(hex: "#8A9A7B")     // sálvia
-    static let personal = Color(hex: "#B07D8C") // rosa queimado
+    static let work = Color(light: "#8A9A7B", dark: "#9BB08A")     // sálvia
+    static let personal = Color(light: "#B07D8C", dark: "#C492A2") // rosa queimado
 
-    static let priorityHigh = Color(hex: "#C26D5C")
-    static let priorityMedium = Color(hex: "#C9A87C")
-    static let priorityLow = Color(hex: "#8A9A7B")
+    static let priorityHigh = Color(light: "#C26D5C", dark: "#D58372")
+    static let priorityMedium = accent
+    static let priorityLow = work
 }
 
 // Cores disponíveis para blocos de rotina.
@@ -31,6 +60,20 @@ struct BlockPalette {
 }
 
 extension Color {
+    // Cor dinâmica: resolve o hex claro ou escuro conforme a aparência.
+    init(light: String, dark: String) {
+        #if os(macOS)
+        self.init(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            return NSColor(Color(hex: isDark ? dark : light))
+        })
+        #else
+        self.init(uiColor: UIColor { traits in
+            UIColor(Color(hex: traits.userInterfaceStyle == .dark ? dark : light))
+        })
+        #endif
+    }
+
     init(hex: String) {
         let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
         var value: UInt64 = 0
