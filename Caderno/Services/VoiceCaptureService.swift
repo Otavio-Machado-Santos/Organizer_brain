@@ -176,7 +176,10 @@ final class VoiceCaptureController: NSObject, ObservableObject {
             fail("Banco de dados indisponível.")
             return
         }
-        let context = ModelContext(container)
+        // mainContext, não um ModelContext descartável: salvar num contexto
+        // paralelo e deixá-lo morrer crashava as views @Query no próximo
+        // clique (EXC_BAD_ACCESS no executor do contexto desalocado).
+        let context = container.mainContext
         let capture = Capture(rawText: text, type: "audio", source: "voz (⌃⌥M)")
         context.insert(capture)
 
