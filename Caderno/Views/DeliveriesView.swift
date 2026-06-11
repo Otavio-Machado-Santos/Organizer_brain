@@ -7,6 +7,11 @@ struct DeliveriesView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
 
+    @State private var report: DeliveryReportResult?
+    @State private var isGeneratingReport = false
+    @State private var reportError: String?
+    @State private var reportCopied = false
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -19,6 +24,7 @@ struct DeliveriesView: View {
                         .paperCard()
                 } else if let activity {
                     summaryCards(activity)
+                    reportSection(activity)
                     commitChart(activity)
                     prList("PRs abertos", prs: activity.openPRs, icon: "arrow.triangle.pull")
                     prList("PRs merged (30 dias)", prs: activity.mergedPRs, icon: "checkmark.seal")
@@ -67,7 +73,7 @@ struct DeliveriesView: View {
 
     private func summaryCards(_ activity: GitHubActivity) -> some View {
         HStack(spacing: 12) {
-            metricCard(value: "\(activity.totalCommits)", label: "Commits\n14 dias", color: Paper.work)
+            metricCard(value: "\(activity.totalCommits)", label: "Pushes\n14 dias", color: Paper.work)
             metricCard(value: "\(activity.openPRs.count)", label: "PRs\nabertos", color: Paper.accent)
             metricCard(value: "\(activity.mergedPRs.count)", label: "PRs merged\n30 dias", color: Paper.personal)
         }
@@ -87,9 +93,100 @@ struct DeliveriesView: View {
         .paperCard()
     }
 
+    // Relatório narrativo de impacto gerado por IA (estilo ghub.dev).
+    private func reportSection(_ activity: GitHubActivity) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Relatório de impacto", systemImage: "sparkles")
+                    .font(.paperHeadline)
+                    .foregroundStyle(Paper.ink)
+                Spacer()
+                if report != nil {
+                    Button {
+                        copyReport()
+                    } label: {
+                        Label(reportCopied ? "Copiado" : "Copiar", systemImage: reportCopied ? "checkmark" : "doc.on.doc")
+                            .font(.caption)
+                    }
+                }
+                Button {
+                    Task { await generateReport(activity) }
+                } label: {
+                    Label(report == nil ? "Gerar com IA" : "Gerar de novo", systemImage: "wand.and.stars")
+                        .font(.caption)
+                }
+                .disabled(isGeneratingReport)
+            }
+
+            if isGeneratingReport {
+                ProgressView("Escrevendo sua narrativa de entregas…")
+                    .font(.caption)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            } else if let reportError {
+                Label(reportError, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(Paper.priorityHigh)
+            } else if let report {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(report.headline)
+                        .font(.paperHeadline)
+                        .foregroundStyle(Paper.accentDark)
+                    Text(report.narrative)
+                        .font(.callout)
+                        .foregroundStyle(Paper.ink)
+                    ForEach(report.highlights, id: \.self) { highlight in
+                        Label(highlight, systemImage: "checkmark.circle")
+                            .font(.callout)
+                            .foregroundStyle(Paper.ink)
+                    }
+                }
+            } else {
+                Text("Transforme seus PRs em uma narrativa de impacto para a sua review — pronta para colar no Notion.")
+                    .font(.caption)
+                    .foregroundStyle(Paper.inkSecondary)
+            }
+        }
+        .paperCard()
+    }
+
+    private func generateReport(_ activity: GitHubActivity) async {
+        isGeneratingReport = true
+        reportError = nil
+        reportCopied = false
+        do {
+            report = try await AIService.generateDeliveryReport(
+                mergedPRs: activity.mergedPRs.map { "\($0.title) (\($0.repoName))" },
+                openPRs: activity.openPRs.map { "\($0.title) (\($0.repoName))" },
+                pushCount: activity.totalCommits
+            )
+        } catch {
+            reportError = error.localizedDescription
+        }
+        isGeneratingReport = false
+    }
+
+    private func copyReport() {
+        guard let report else { return }
+        let text = """
+        \(report.headline)
+
+        \(report.narrative)
+
+        \(report.highlights.map { "• \($0)" }.joined(separator: "\n"))
+        """
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
+        withAnimation { reportCopied = true }
+    }
+
     private func commitChart(_ activity: GitHubActivity) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Commits por dia")
+            Text("Pushes por dia")
                 .font(.paperHeadline)
                 .foregroundStyle(Paper.ink)
 
