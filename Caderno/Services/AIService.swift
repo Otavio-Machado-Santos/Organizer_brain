@@ -54,6 +54,12 @@ struct DailyReviewResult: Codable {
     var tomorrowSuggestions: [String]
 }
 
+struct DeliveryReportResult: Codable {
+    var headline: String
+    var narrative: String
+    var highlights: [String]
+}
+
 // Cliente direto via URLSession — sem SDK. Groq e Gemini expõem endpoints
 // compatíveis com o formato chat/completions da OpenAI.
 struct AIService {
@@ -132,6 +138,40 @@ struct AIService {
         }
         do {
             return try JSONDecoder().decode(DailyReviewResult.self, from: data)
+        } catch {
+            throw AIError.badResponse(error.localizedDescription)
+        }
+    }
+
+    // Transforma PRs e commits em narrativa de impacto para gestores
+    // (estilo ghub.dev: "Turn Your GitHub PRs Into Promotions").
+    static func generateDeliveryReport(mergedPRs: [String], openPRs: [String],
+                                       pushCount: Int) async throws -> DeliveryReportResult {
+        let system = """
+        Você é um assistente de carreira para desenvolvedores, em português brasileiro. \
+        Receberá os pull requests e a atividade recente do usuário no GitHub e deve transformar \
+        isso em uma narrativa de impacto voltada para gestores — clara, sem jargão técnico \
+        desnecessário, destacando valor entregue (não tarefas). Retorne APENAS um JSON com:
+        - "headline": uma frase forte resumindo o período (ex: "Entregou X melhorias de confiabilidade...")
+        - "narrative": 1-2 parágrafos em tom profissional descrevendo o que foi entregue e o impacto
+        - "highlights": 3-5 bullets curtos com as entregas mais relevantes, começando com verbo no passado
+        Agrupe PRs relacionados em temas ao invés de listar um por um.
+        """
+        let user = """
+        PRs merged (últimos 30 dias):
+        \(mergedPRs.isEmpty ? "(nenhum)" : mergedPRs.map { "- \($0)" }.joined(separator: "\n"))
+
+        PRs ainda abertos:
+        \(openPRs.isEmpty ? "(nenhum)" : openPRs.map { "- \($0)" }.joined(separator: "\n"))
+
+        Pushes nos últimos 14 dias: \(pushCount)
+        """
+        let content = try await chat(system: system, user: user)
+        guard let data = content.data(using: .utf8) else {
+            throw AIError.badResponse("conteúdo vazio")
+        }
+        do {
+            return try JSONDecoder().decode(DeliveryReportResult.self, from: data)
         } catch {
             throw AIError.badResponse(error.localizedDescription)
         }
